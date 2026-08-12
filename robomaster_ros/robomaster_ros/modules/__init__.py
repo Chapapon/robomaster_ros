@@ -47,6 +47,9 @@ def get_modules(constrained_s1: bool = False) -> Dict[str, Type[Module]]:
         "led": LED,
     }
     if constrained_s1:
+        from .s1_speaker import S1Speaker
+
+        result["speaker"] = S1Speaker
         return result
 
     from .arm import Arm
