@@ -24,6 +24,14 @@ class S1Speaker(Module):
     Exposes the same ``play`` action as the stock module, but only the
     ``file`` goal field is supported: preset sound ids and repeat counts
     have no clip equivalent on this transport.
+
+    Clip transfers only succeed on a SOLO-ritual connection; the LAB session
+    cannot upload new clips at all (hardware-verified 2026-08-13; a failed
+    transfer silently replays the previously cached clip, which masqueraded
+    as success). On the lab backend this module therefore never transfers:
+    ``play`` replays the clip preloaded into the robot beforehand (e.g. via
+    a separate SOLO session) and says so in the log. The ``file`` field is
+    ignored there.
     """
 
     def __init__(self, robot: robomaster.robot.Robot, node: 'RoboMasterROS') -> None:
@@ -32,6 +40,13 @@ class S1Speaker(Module):
         self.base = getattr(robot, 'base', robot)
         self.node = node
         self.logger = node.get_logger()
+        self._transfer_supported = getattr(node, 'sdk_backend', '') != 'lab'
+        self._cached_clip_seconds: float = node.declare_parameter(
+            'speaker.preloaded_seconds', 5.0).value
+        if not self._transfer_supported:
+            self.logger.info(
+                'Speaker in replay-only mode: the lab backend cannot upload '
+                'clips; play will replay the preloaded clip')
         volume: int = node.declare_parameter('speaker.volume', 30).value
         try:
             self.base.settings.set_volume(volume)
@@ -55,16 +70,23 @@ class S1Speaker(Module):
     def execute_play_sound(self, goal_handle: Any
                            ) -> robomaster_msgs.action.PlaySound.Result:
         request = goal_handle.request
-        if not request.file:
+        if self._transfer_supported and not request.file:
             self.logger.warning(
                 'Cannot play sound: only file playback is supported on S1')
             goal_handle.abort()
             return robomaster_msgs.action.PlaySound.Result()
         self._playing = True
         try:
-            seconds = s1_audio_clip.send_clip(self.base, request.file)
-            self.logger.info(
-                f'Playing {request.file} ({seconds:.1f} s) as a single clip')
+            if self._transfer_supported:
+                seconds = s1_audio_clip.send_clip(self.base, request.file)
+                self.logger.info(
+                    f'Playing {request.file} ({seconds:.1f} s) as a single clip')
+            else:
+                seconds = self._cached_clip_seconds
+                s1_audio_clip.play_cached_clip(self.base)
+                self.logger.info(
+                    'Replaying the preloaded clip (lab backend cannot '
+                    f'upload; requested file ignored: {request.file!r})')
             feedback_msg = robomaster_msgs.action.PlaySound.Feedback()
             start = time.monotonic()
             while True:

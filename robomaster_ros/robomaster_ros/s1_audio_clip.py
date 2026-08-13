@@ -123,6 +123,17 @@ def encode_audio_file_to_clip(filename: str) -> "tuple[bytes, float]":
     return bytes(encoded), seconds
 
 
+def play_cached_clip(base) -> None:
+    """Issue PLAY for whatever clip the robot has cached.
+
+    The robot persists the last successfully transferred clip across power
+    cycles, and PLAY works in every session mode — including LAB, where new
+    transfers are impossible (verified on hardware 2026-08-13). This is the
+    only speaker output available while driving via the LAB backend.
+    """
+    base.send_duss(0x02, 0x09, 0x40, 0x3F, 0xB3, AUDIO_PLAY_PAYLOAD)
+
+
 def send_clip(base, filename: str) -> float:
     """Transfer one clip and issue a single PLAY; return its duration in s.
 
